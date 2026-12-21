@@ -1,0 +1,41 @@
+== tool_json decode=257 13:48:51
+  [base] tool_json prefill of 192 tokens: 2743.2 ms
+  [base] tool_json decode of 257 tokens after 192: 81.3 ms/token
+  [gpu] tool_json prefill of 192 tokens: 1854.8 ms
+  [gpu] tool_json decode of 257 tokens after 192: 34.1 ms/token
+positions 257: top-1 agreement 249/257 = 0.9689; mean top-10 overlap 0.903
+logprob of CPU top-1 token, |cpu-gpu|: mean 0.0276 median 0.0002 p95 0.1043 max 1.975; >0.5 on 1
+tool_json   n=  256 (skipped   0 outside top-100)  NLL cpu 0.2541  gpu 0.2656  delta +0.0114 nats/token
+== chat_it decode=699 13:49:30
+  [base] chat_it prefill of 95 tokens: 815.4 ms
+  [base] chat_it decode of 699 tokens after 95: 78.2 ms/token
+  [gpu] chat_it prefill of 95 tokens: 1031.9 ms
+  [gpu] chat_it decode of 699 tokens after 95: 28.7 ms/token
+positions 699: top-1 agreement 644/699 = 0.9213; mean top-10 overlap 0.895
+logprob of CPU top-1 token, |cpu-gpu|: mean 0.0941 median 0.0153 p95 0.3958 max 1.863; >0.5 on 31
+chat_it     n=  698 (skipped   0 outside top-100)  NLL cpu 0.5205  gpu 0.5106  delta -0.0099 nats/token
+== code_edit decode=700 13:50:52
+  [base] code_edit prefill of 1559 tokens: 10411.7 ms
+  [base] code_edit decode of 700 tokens after 1559: 80.1 ms/token
+  [gpu] code_edit prefill of 1559 tokens: 3162.0 ms
+  [gpu] code_edit decode of 700 tokens after 1559: 34.0 ms/token
+positions 700: top-1 agreement 683/700 = 0.9757; mean top-10 overlap 0.900
+logprob of CPU top-1 token, |cpu-gpu|: mean 0.0242 median 0.0001 p95 0.1428 max 0.634; >0.5 on 1
+code_edit   n=  699 (skipped   0 outside top-100)  NLL cpu 0.1915  gpu 0.1937  delta +0.0022 nats/token
+== reasoning decode=1405 13:52:31
+  [base] reasoning prefill of 144 tokens: 1258.6 ms
+  [base] reasoning decode of 1405 tokens after 144: 78.8 ms/token
+  [gpu] reasoning prefill of 144 tokens: 1449.9 ms
+  [gpu] reasoning decode of 1405 tokens after 144: 29.3 ms/token
+positions 1405: top-1 agreement 1357/1405 = 0.9658; mean top-10 overlap 0.927
+logprob of CPU top-1 token, |cpu-gpu|: mean 0.0475 median 0.0036 p95 0.2076 max 3.468; >0.5 on 15
+reasoning   n= 1403 (skipped   1 outside top-100)  NLL cpu 0.2653  gpu 0.2627  delta -0.0026 nats/token
+== longctx_qa decode=700 13:55:11
+  [base] longctx_qa prefill of 5163 tokens: 38755.1 ms
+  [base] longctx_qa decode of 700 tokens after 5163: 81.1 ms/token
+  [gpu] longctx_qa prefill of 5163 tokens: 9995.2 ms
+  [gpu] longctx_qa decode of 700 tokens after 5163: 34.5 ms/token
+positions 700: top-1 agreement 684/700 = 0.9771; mean top-10 overlap 0.916
+logprob of CPU top-1 token, |cpu-gpu|: mean 0.0320 median 0.0006 p95 0.1639 max 0.617; >0.5 on 4
+longctx_qa  n=  699 (skipped   0 outside top-100)  NLL cpu 0.2583  gpu 0.2567  delta -0.0016 nats/token
+done 13:57:29

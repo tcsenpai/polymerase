@@ -1,0 +1,56 @@
+[FLM]  Loading model: ~/.config/flm/models/Qwen4-35B-A3B-lowmem-NPU2
+qwen4_moe: host-VNNI MoE active (40 layers, pre-quantized mmap tensors: 2 IQ1_M, 11 IQ2_XXS, 9 IQ2_XS, 22 IQ2_S, 10 IQ3_XXS, 66 IQ3_S)
+qwen4_moe npu: 10 layers packed, 0.5 GB, 0.4 s
+qwen4_moe npu: 20 layers packed, 1.1 GB, 0.7 s
+qwen4_moe npu: 30 layers packed, 1.6 GB, 0.9 s
+qwen4_moe npu: 40 layers packed, 2.1 GB, 1.1 s
+qwen4_moe npu: persistent decode (io 7fd389400000, watchdog 60000 polls)
+qwen4_moe npu: 2.73 GB of weights in 1.3 s; rounds (S nc nb G): in 1 8 4 13 / 1 8 4 9, out 1 16 4 2, lm_head 1 8 6 162
+[q4m vis]  vision attention shares the GEMM hardware context (control-packet switches)
+[FLM]  Chat format: qwen_xml with reasoning
+[FLM]  Starting benchmark with 4 stages...
+[FLM]  Starting benchmark for 8k and iteration 1...
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 7807 MiB):
+  Device 0: NVIDIA GeForce RTX 4060 Laptop GPU, compute capability 8.9, VMM: yes, VRAM: 7807 MiB
+q4m_gpu: init ok: 40 layers, decode cache 3.13 GB (2715 expert slots), staging 2 x 330 MB, VRAM free now 3.74 GB
+q4m_gpu: dense products on the GPU: 81 of 81 registered
+[FLM]  	TTFT: 20.2281s, Prefill Speed: 383.932 tokens/s, Decoding Speed: 9.68343 tokens/s
+[FLM]  Starting benchmark for 4k and iteration 1...
+[FLM]  	TTFT: 5.74772s, Prefill Speed: 678.142 tokens/s, Decoding Speed: 24.3956 tokens/s
+[FLM]  Starting benchmark for 2k and iteration 1...
+[FLM]  	TTFT: 2.44532s, Prefill Speed: 801.032 tokens/s, Decoding Speed: 26.0927 tokens/s
+[FLM]  Starting benchmark for 1k and iteration 1...
+[FLM]  	TTFT: 1.60347s, Prefill Speed: 617.929 tokens/s, Decoding Speed: 26.3982 tokens/s
+[FLM]  Starting benchmark for 8k and iteration 2...
+[FLM]  	TTFT: 12.1117s, Prefill Speed: 640.995 tokens/s, Decoding Speed: 24.5275 tokens/s
+[FLM]  Starting benchmark for 4k and iteration 2...
+[FLM]  	TTFT: 5.6162s, Prefill Speed: 693.289 tokens/s, Decoding Speed: 26.035 tokens/s
+[FLM]  Starting benchmark for 2k and iteration 2...
+[FLM]  	TTFT: 2.39079s, Prefill Speed: 819.328 tokens/s, Decoding Speed: 25.3828 tokens/s
+[FLM]  Starting benchmark for 1k and iteration 2...
+[FLM]  	TTFT: 1.45991s, Prefill Speed: 678.782 tokens/s, Decoding Speed: 27.4219 tokens/s
+[FLM]  Starting benchmark for 8k and iteration 3...
+[FLM]  	TTFT: 12.0684s, Prefill Speed: 643.451 tokens/s, Decoding Speed: 25.2642 tokens/s
+[FLM]  Starting benchmark for 4k and iteration 3...
+[FLM]  	TTFT: 5.51956s, Prefill Speed: 705.363 tokens/s, Decoding Speed: 26.0319 tokens/s
+[FLM]  Starting benchmark for 2k and iteration 3...
+[FLM]  	TTFT: 2.41388s, Prefill Speed: 811.455 tokens/s, Decoding Speed: 25.9675 tokens/s
+[FLM]  Starting benchmark for 1k and iteration 3...
+[FLM]  	TTFT: 1.44454s, Prefill Speed: 686.144 tokens/s, Decoding Speed: 27.9133 tokens/s
+q4m_gpu stats: decode lookups 119040 hits 104894 (88.1%), promotions 10124, tokens with GPU part 14880/14880, wait for GPU 717.7 ms total
+q4m_gpu stats: dense calls 30143, 3870.1 ms total (0.128 ms/call)
+q4m_gpu stats: token_begin: launch 1174.9 ms, promotions 13.8 ms (host-blocking), total over all calls
+q4m_gpu stats: cache warmed from prefill 0 times
+q4m_gpu stats: batch phases ms: prepare+prefetch-start 156, graph build+alloc 21, input upload 1453, compute+output 12485, cache warm 0
+q4m_gpu stats: batch calls 960, tokens 1751640, total 20521 ms (6404 ms waiting for the upload thread)
+q4m_gpu: shutdown, GPU memory released
+[FLM]  === Benchmark Results ===
+
+ Context Length |              TTFT (s) |      Prefill Speed (tok/s) |     Decoding Speed (tok/s)
+----------------------------------------------------------------------------------------------------
+             1k |       1.503 ±   0.072 |         660.95 ±     30.57 |       27.24 ±      0.63
+             2k |       2.417 ±   0.022 |         810.60 ±      7.49 |       25.81 ±      0.31
+             4k |       5.628 ±   0.094 |         692.26 ±     11.14 |       25.49 ±      0.77
+             8k |      14.803 ±   3.836 |         556.13 ±    121.76 |       19.83 ±      7.18
+----------------------------------------------------------------------------------------------------
+

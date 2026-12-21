@@ -1,0 +1,42 @@
+[FLM]  Loading model: ~/.config/flm/models/Qwen4-35B-A3B-lowmem-NPU2
+qwen4_moe: host-VNNI MoE active (40 layers, pre-quantized mmap tensors: 2 IQ1_M, 11 IQ2_XXS, 9 IQ2_XS, 22 IQ2_S, 10 IQ3_XXS, 66 IQ3_S)
+qwen4_moe npu: 10 layers packed, 0.5 GB, 0.4 s
+qwen4_moe npu: 20 layers packed, 1.1 GB, 0.7 s
+qwen4_moe npu: 30 layers packed, 1.6 GB, 0.9 s
+qwen4_moe npu: 40 layers packed, 2.1 GB, 1.1 s
+qwen4_moe npu: persistent decode (io 7f9e6c800000, watchdog 60000 polls)
+qwen4_moe npu: 2.73 GB of weights in 1.2 s; rounds (S nc nb G): in 1 8 4 13 / 1 8 4 9, out 1 16 4 2, lm_head 1 8 6 162
+[q4m vis]  vision attention shares the GEMM hardware context (control-packet switches)
+[FLM]  Chat format: qwen_xml with reasoning
+[FLM]  Starting benchmark with 4 stages...
+[FLM]  Starting benchmark for 8k and iteration 1...
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 7807 MiB):
+  Device 0: NVIDIA GeForce RTX 4060 Laptop GPU, compute capability 8.9, VMM: yes, VRAM: 7807 MiB
+q4m_gpu: init ok: 40 layers, decode cache 3.13 GB (2715 expert slots), staging 2 x 330 MB, VRAM free now 3.74 GB
+q4m_gpu: dense products on the GPU: 162 of 162 registered
+[FLM]  	TTFT: 20.651s, Prefill Speed: 376.065 tokens/s, Decoding Speed: 6.17662 tokens/s
+[FLM]  Starting benchmark for 4k and iteration 1...
+[FLM]  	TTFT: 6.87882s, Prefill Speed: 566.773 tokens/s, Decoding Speed: 32.9327 tokens/s
+[FLM]  Starting benchmark for 2k and iteration 1...
+[FLM]  	TTFT: 2.32978s, Prefill Speed: 842.854 tokens/s, Decoding Speed: 34.8926 tokens/s
+[FLM]  Starting benchmark for 1k and iteration 1...
+[FLM]  	TTFT: 1.50818s, Prefill Speed: 657.826 tokens/s, Decoding Speed: 35.3033 tokens/s
+[FLM]  Starting benchmark for 8k and iteration 2...
+[FLM]  	TTFT: 11.9512s, Prefill Speed: 650.64 tokens/s, Decoding Speed: 33.9643 tokens/s
+[FLM]  Starting benchmark for 4k and iteration 2...
+[FLM]  	TTFT: 5.5016s, Prefill Speed: 708.639 tokens/s, Decoding Speed: 33.9147 tokens/s
+[FLM]  Starting benchmark for 2k and iteration 2...
+[FLM]  	TTFT: 2.41619s, Prefill Speed: 811.54 tokens/s, Decoding Speed: 36.6416 tokens/s
+[FLM]  Starting benchmark for 1k and iteration 2...
+[FLM]  	TTFT: 1.41033s, Prefill Speed: 703.264 tokens/s, Decoding Speed: 35.5405 tokens/s
+q4m_gpu: shutdown, GPU memory released
+[FLM]  === Benchmark Results ===
+
+ Context Length |              TTFT (s) |      Prefill Speed (tok/s) |     Decoding Speed (tok/s)
+----------------------------------------------------------------------------------------------------
+             1k |       1.459 ±   0.049 |         680.55 ±     22.72 |       35.42 ±      0.12
+             2k |       2.373 ±   0.043 |         827.20 ±     15.66 |       35.77 ±      0.87
+             4k |       6.190 ±   0.689 |         637.71 ±     70.93 |       33.42 ±      0.49
+             8k |      16.301 ±   4.350 |         513.35 ±    137.29 |       20.07 ±     13.89
+----------------------------------------------------------------------------------------------------
+

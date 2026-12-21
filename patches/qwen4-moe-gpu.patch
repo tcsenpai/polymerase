@@ -1,0 +1,308 @@
+--- a/qwen4_moe_decode.cpp
++++ b/qwen4_moe_decode.cpp
+@@ -20,6 +20,7 @@
+ ///       (down, then up on silu(down x); the 1 / HC is folded into the down weights) and the shared expert (gate |
+ ///       up, then down on silu(gate) up, around the MoE). Q4M_NPU_UNFUSED=1: separate runs, the glue on the host.
+ #include "qwen4_moe_decode.hpp"
++#include "qwen4_moe_gpu.hpp"
+ 
+ #include <algorithm>
+ #include <bit>
+@@ -1159,6 +1160,10 @@
+ 
+ void npu_decode::hc(int il, int mixer, const float* xn, float* gate) {
+     Impl& P = *p_;
++    if (q4m_gpu::api* G = q4m_gpu::enabled(P.w->layer); G && G->dense_ready(q4m_gpu::hc_id(il, mixer))) {   // npu-gpu-lab: the mixer on the GPU
++        G->dense(q4m_gpu::hc_id(il, mixer), xn, gate);
++        return;
++    }
+     const bool f = mixer == 1;
+     const round_t &down = f ? P.hcd_f : P.hcd_a, &up = f ? P.hcu_f : P.hcu_a;
+     if (!unfused()) {
+@@ -1175,6 +1180,10 @@
+ 
+ void npu_decode::in_proj(int il, const float* x, float* y) {
+     Impl& P = *p_;
++    if (q4m_gpu::api* G = q4m_gpu::enabled(P.w->layer)) {   // npu-gpu-lab: dense products on the GPU
++        q4m_gpu::ensure_dense(G, P.w);
++        if (G->dense_ready(il)) { G->dense(il, x, y); return; }
++    }
+     const round_t& r = is_attn(il) ? P.in_a : P.in_g;
+     std::vector<float> yy(r.rows());
+     P.dense(r, P.runs[il].in, P_IN, x, yy.data(), P.pst ? &P.tasks[il].in : nullptr);
+@@ -1183,6 +1192,7 @@
+ 
+ void npu_decode::out_proj(int il, const float* o, float* out) {
+     Impl& P = *p_;
++    if (q4m_gpu::api* G = q4m_gpu::enabled(P.w->layer); G && G->dense_ready(NL + il)) { G->dense(NL + il, o, out); return; }
+     P.dense(P.out, P.runs[il].out, P_OUT, o, out, P.pst ? &P.tasks[il].out : nullptr);
+ }
+ 
+@@ -1190,6 +1200,41 @@
+     Impl& P = *p_;
+     const layer_weights& L = P.w->layer[il];
+     if (L.host_moe.valid()) {
++        // npu-gpu-lab: shared expert + resident routed experts on the GPU, router and the experts missing from VRAM on the CPU: no NPU command at all
++        if (q4m_gpu::api* G0 = q4m_gpu::enabled(P.w->layer); G0 && G0->has_shared(il)) {
++            __m512 acc[NE / 16];
++            for (int e = 0; e < NE / 16; e++) acc[e] = _mm512_setzero_ps();
++            for (int d = 0; d < D; d++) {
++                const __m512 xv = _mm512_set1_ps(x[d]);
++                const u16* r = L.router + (size_t)d * NE;
++                for (int e = 0; e < NE / 16; e++) acc[e] = _mm512_fmadd_ps(xv, load_bf16x16(r + e * 16), acc[e]);
++            }
++            float lg[NE], p[NE];
++            for (int e = 0; e < NE / 16; e++) _mm512_storeu_ps(lg + e * 16, acc[e]);
++            float mx = lg[0];
++            for (int e = 1; e < NE; e++) mx = std::max(mx, lg[e]);
++            for (int e = 0; e < NE; e++) p[e] = std::exp(lg[e] - mx);
++            int idx[NE];
++            for (int e = 0; e < NE; e++) idx[e] = e;
++            std::partial_sort(idx, idx + TOPK, idx + NE, [&](int u, int v) { return p[u] != p[v] ? p[u] > p[v] : u < v; });
++            int top_ids[TOPK];
++            float top_w[TOPK], ws = 0.0f;
++            for (int k = 0; k < TOPK; k++) ws += p[idx[k]];
++            for (int k = 0; k < TOPK; k++) { top_ids[k] = idx[k]; top_w[k] = p[idx[k]] / ws; }
++            float sg = 0.0f;
++            for (int i = 0; i < D; i++) sg += bf2f(L.shexp_gate[i]) * x[i];
++            sg = sigmoid(sg);
++            int ncpu = TOPK; void* gh = nullptr;
++            G0->tbegin(il, x, sg, 1, top_ids, top_w, &ncpu, &gh);
++            std::fill(out, out + D, 0.0f);
++            if (ncpu > 0) {
++                vnni::HostMoeQuantIn xq;
++                xq.quantize_for(x, D, L.host_moe);
++                vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, 0, ncpu);
++            }
++            if (gh) G0->tend(gh, out);
++            return;
++        }
+         // ASYNC NPU x CPU OVERLAP: issue NPU Q8_0 shared expert (gate|up -> GLU -> down) BEFORE
+         // CPU router + top-8 + activation quantization + AVX512-VNNI routed experts so NPU and CPU
+         // execute completely in parallel.
+@@ -1227,8 +1272,12 @@
+         for (int k = 0; k < TOPK; k++) ws += p[idx[k]];
+         for (int k = 0; k < TOPK; k++) { top_ids[k] = idx[k]; top_w[k] = p[idx[k]] / ws; }
+ 
++        // npu-gpu-lab: experts resident in VRAM run on the GPU, the CPU gets the first ncpu of the (reordered) top-8
++        int ncpu = TOPK; void* gpu_h = nullptr;
++        q4m_gpu::api* GA = q4m_gpu::enabled(P.w->layer);
++        if (GA) GA->tbegin(il, x, 0.f, 0, top_ids, top_w, &ncpu, &gpu_h);
+         vnni::HostMoeQuantIn xq;
+-        xq.quantize_for(x, D, L.host_moe);
++        if (ncpu > 0) xq.quantize_for(x, D, L.host_moe);
+         std::fill(out, out + D, 0.0f);
+ 
+         const u16* sgw = L.shexp_gate;
+@@ -1237,27 +1286,28 @@
+         if (use_pst) {
+             const auto& sh_t = P.tasks[il].sh_only;
+             // Phase 0: NPU sh_gate|sh_up overlapped with router + first half of CPU routed experts
+-            vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, 0, TOPK / 2);
++            vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, 0, ncpu / 2);
+             if (P.pst_wait_issued(sh_t[0], P_MOE)) {
+                 // Phase 1: NPU GLU + sh_down overlapped with second half of CPU routed experts + shexp_gate
+                 P.pst_issue(sh_t[1]);
+-                vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, TOPK / 2, TOPK);
++                vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, ncpu / 2, ncpu);
+                 for (int i = 0; i < D; i++) sg += bf2f(sgw[i]) * x[i];
+                 sg = sigmoid(sg);
+                 sh_done = P.pst_wait_issued(sh_t[1], P_MOE);
+             } else {
+-                vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, TOPK / 2, TOPK);
++                vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, ncpu / 2, ncpu);
+                 for (int i = 0; i < D; i++) sg += bf2f(sgw[i]) * x[i];
+                 sg = sigmoid(sg);
+             }
+         } else {
+-            vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, 0, TOPK);
++            vnni::eval_host_moe_single_range(out, xq, top_ids, top_w, L.host_moe, D, FF, 0, ncpu);
+             for (int i = 0; i < D; i++) sg += bf2f(sgw[i]) * x[i];
+             sg = sigmoid(sg);
+             const ert_cmd_state st = P.wait_run(P.runs[il].sh_only, t0);
+             if (st != ERT_CMD_STATE_COMPLETED) P.stalled("sh_only", (int)st, &P.runs[il].sh_only);
+             sh_done = true;
+         }
++        if (gpu_h) GA->tend(gpu_h, out);   // npu-gpu-lab: add the GPU experts
+         const double sh_bytes = (double)(P.shgu.bytes() + P.shd.bytes());
+         if (!sh_done) {
+             P.exec(P.runs[il].sh_only, P_MOE, sh_bytes);
+@@ -1332,6 +1382,11 @@
+ 
+ void npu_decode::lm_head(const float* head, float* logits) {
+     Impl& P = *p_;
++    if (q4m_gpu::api* G = q4m_gpu::enabled(P.w->layer); G && G->dense_ready(2 * NL)) {   // npu-gpu-lab
++        G->dense(2 * NL, head, logits);
++        P.pst_end();
++        return;
++    }
+     P.dense(P.lmr, P.lm_run, P_LM, head, logits, P.pst ? &P.lm_t : nullptr);
+     // the token's last product: end its resident run (the next token starts another)
+     const auto t0 = clk::now();
+--- a/qwen4_moe_forward.cpp
++++ b/qwen4_moe_forward.cpp
+@@ -29,6 +29,7 @@
+ #endif
+ 
+ #include "qwen4_moe_host.hpp"
++#include "qwen4_moe_gpu.hpp"
+ #include "qwen4_moe_pool.hpp"
+ #include "qwen4_moe_q4nx_file.hpp"
+ #include "qwen4_moe_res16.hpp"
+@@ -584,12 +585,23 @@
+ int model::max_length() const { return s_->max_len; }
+ int model::position() const { return (int)s_->tokens.size(); }
+ const std::vector<int>& model::tokens() const { return s_->tokens; }
++// npu-gpu-lab (E6): with Q4M_GPU_GDN=1 the GDN layers' delta state / conv ring live in VRAM during decode; this brings them back to
++// the host copies before anything on the host reads (snapshot, spec pass, host decode) and, if invalidate, drops the GPU copy because the host is about to change them
++static void gdn_gpu_sync(std::vector<float>* ssm, std::vector<float>* conv, bool invalidate) {
++    if (!q4m_gpu::gdn_on() || q4m_gpu::gpu_state() != 1) return;
++    q4m_gpu::api* A = q4m_gpu::enabled(nullptr);
++    if (!A || !A->gdn_flush) return;
++    for (int il = 0; il < NL; il++)
++        if (!is_attn(il) && !ssm[il].empty()) A->gdn_flush(il, ssm[il].data(), conv[il].data(), invalidate ? 1 : 0);
++}
++
+ int model::next_position() const { return s_->next_pos; }
+ const int* model::positions() const { return s_->pos.data(); }
+ 
+ void model::set_max_length(int max_len) {
+     if (max_len <= 0) throw std::runtime_error("qwen4_moe: max length must be positive");
+     state& s = *s_;
++    gdn_gpu_sync(s.ssm, s.conv, true);
+     if (s.ple_hist.empty()) {
+         for (int il = 0; il < NL; il++)
+             if (!is_attn(il)) {
+@@ -654,6 +666,7 @@
+         copy_rows(out.idx_raw[a], s.idx_raw[a], from, L, IDX_DH);
+         copy_rows(out.idx_pool[a], s.idx_pool[a], from / IDX_POOL, std::max(from / IDX_POOL, L / IDX_POOL), IDX_DH);
+     }
++    gdn_gpu_sync(const_cast<std::vector<float>*>(s.ssm), const_cast<std::vector<float>*>(s.conv), false);   // E6: save() is const, the host copy is a cache of the GPU's
+     for (int il = 0; il < NL; il++) {
+         out.conv[il] = s.conv[il];
+         out.ssm[il] = s.ssm[il];
+@@ -682,6 +695,7 @@
+     for (int il = 0; il < NL && fits; il++)
+         fits = s.conv[il].size() == in.conv[il].size() && s.ssm[il].size() == in.ssm[il].size();
+     if (!fits || this->load_rows(in) < 0) return -1;
++    gdn_gpu_sync(s.ssm, s.conv, true);   // E6
+     s.spec.armed = s.spec.on = false;
+     s.tokens = in.tokens;
+     s.next_pos = in.next_pos;
+@@ -1084,6 +1098,8 @@
+         const int prev[PLE_NGRAM - 1] = {tok_at(P - 1), tok_at(P - 2)};
+         int32_t rows[PLE_HEADS];
+         tab.hash(ids[t], prev, rows);
++        static const bool ple_pf = !std::getenv("Q4M_PLE_PREFETCH") || std::atoi(std::getenv("Q4M_PLE_PREFETCH")) != 0;
++        if (ple_pf) tab.prefetch(rows, PLE_HEADS);   // npu-gpu-lab: queue all 16 cold row reads at once (the table is 21 GB, not page-cache resident), then gather
+         tab.gather(rows, s.ple_emb.data() + (size_t)t * PLE_DIM);
+     }, T > 1);
+     if (mm) return mm->ple(s.ple_emb.data(), T, s.ple_key.data(), s.ple_value.data());
+@@ -1858,6 +1874,17 @@
+ void gdn_block(const layer_weights& L, int il, state& s, const float* x, int T, float* out, mv_backend* bk, mm_backend* mm,
+                const std::function<void(int)>* tail = nullptr) {
+     const int P0 = (int)s.tokens.size();
++    // npu-gpu-lab (E6): a decode token of this GDN layer entirely on the GPU (in_proj, conv, delta rule, gate, out_proj; state in VRAM)
++    if (q4m_gpu::gdn_on()) {
++        q4m_gpu::api* A = q4m_gpu::enabled(&L - il);
++        if (A && A->gdn_step) {
++            if (T == 1 && bk && !s.spec.on) {
++                q4m_gpu::ensure_gdn(A, &L - il, il);
++                if (A->gdn_ready(il) && A->gdn_step(il, P0, s.ssm[il].data(), s.conv[il].data(), x, out)) return;
++            }
++            A->gdn_flush(il, s.ssm[il].data(), s.conv[il].data(), 1);   // the host runs this layer: its copy must be current, the GPU one stale afterwards
++        }
++    }
+     sub_prof& sp = sub(T);
+     sp.start();
+     float* const qkv = s.buf(state::SC_A, (size_t)T * GCONV_CH);
+@@ -2240,6 +2267,19 @@
+     if (mm) mm->moe_begin(il, x, T);   // the shared expert runs while the host routes
+     route(L, x, T, top.data(), topw.data());
+     sp.lap("moe_route");
++    // npu-gpu-lab: Q4M_ROUTE_TRACE=<file> appends one JSON line per (token, layer): {"t","l","d"(1 = single-token pass),"e":[8 expert ids]}
++    if (const char* tr_path = std::getenv("Q4M_ROUTE_TRACE")) {
++        static FILE* tr_file = std::fopen(tr_path, "a");
++        static long tr_count[NL] = {};
++        if (tr_file) {
++            for (int t = 0; t < T; t++) {
++                std::fprintf(tr_file, "{\"t\":%ld,\"l\":%d,\"d\":%d,\"e\":[", tr_count[il]++, il, T == 1 ? 1 : 0);
++                for (int k = 0; k < TOPK; k++) std::fprintf(tr_file, k ? ",%d" : "%d", top[(size_t)t * TOPK + k]);
++                std::fputs("]}\n", tr_file);
++            }
++            std::fflush(tr_file);
++        }
++    }
+     if (T == 8 && std::getenv("Q4M_ROUTE_STATS")) {  // distinct experts of an 8-token pass, per layer
+         bool seen[NE] = {};
+         int u = 0;
+@@ -2260,7 +2300,27 @@
+     }
+     if (L.host_moe.valid()) {
+         std::vector<float> routed((size_t)T * D);
+-        vnni::eval_host_moe_batch(routed.data(), x, top.data(), topw.data(), L.host_moe, T, D, FF, NE, TOPK);
++        q4m_gpu::moe_routed(il, &L - il, routed.data(), x, top.data(), topw.data(), T);   // npu-gpu-lab: GPU executor (CPU when off)
++        // npu-gpu-lab: Q4M_MOE_DUMP_DIR=<dir> writes, once per layer, the CPU reference of the routed-expert call:
++        // L<il>.bin = int32 T, int32 il, then x[T][D] f32, top[T][8] i32, topw[T][8] f32, routed[T][D] f32
++        if (const char* dump_dir = std::getenv("Q4M_MOE_DUMP_DIR")) {
++            static bool dumped[NL] = {};
++            static const int dump_min_t = std::getenv("Q4M_MOE_DUMP_MIN_T") ? std::atoi(std::getenv("Q4M_MOE_DUMP_MIN_T")) : 1;
++            if (!dumped[il] && T >= dump_min_t) {
++                dumped[il] = true;
++                char path[512];
++                std::snprintf(path, sizeof(path), "%s/L%02d.bin", dump_dir, il);
++                if (FILE* df = std::fopen(path, "wb")) {
++                    const int32_t hdr[2] = {T, il};
++                    std::fwrite(hdr, sizeof(int32_t), 2, df);
++                    std::fwrite(x, sizeof(float), (size_t)T * D, df);
++                    std::fwrite(top.data(), sizeof(int), (size_t)T * TOPK, df);
++                    std::fwrite(topw.data(), sizeof(float), (size_t)T * TOPK, df);
++                    std::fwrite(routed.data(), sizeof(float), (size_t)T * D, df);
++                    std::fclose(df);
++                }
++            }
++        }
+         std::vector<float> sg((size_t)T * SFF), su((size_t)T * SFF), sd((size_t)T * D);
+         std::vector<mm_job> jobs = {{L.sh_gate, x, D, T, sg.data(), SFF}, {L.sh_up, x, D, T, su.data(), SFF}};
+         qmm(jobs);
+--- a/qwen4_moe_npu.cpp
++++ b/qwen4_moe_npu.cpp
+@@ -4,6 +4,7 @@
+ /// \file qwen4_moe_npu.cpp
+ /// \brief qwen4_moe_npu: the causal_lm interface over q4m::model
+ #include "qwen4_moe_npu_detail.hpp"
++#include "qwen4_moe_gpu.hpp"
+ 
+ #include <algorithm>
+ #include <chrono>
+@@ -235,7 +236,10 @@
+     this->_impl = new Impl(config, npu_instance, this, MAX_L);
+ }
+ 
+-qwen4_moe_npu::~qwen4_moe_npu() { delete this->_impl; }
++qwen4_moe_npu::~qwen4_moe_npu() {
++    q4m_gpu::shutdown();   // npu-gpu-lab: give the VRAM back before the weights are unmapped
++    delete this->_impl;
++}
+ 
+ void qwen4_moe_npu::load_weights(Q4NX& q4nx) {
+     (void)q4nx;   // the host model maps model.q4nx itself: nothing is copied
+--- a/qwen4_moe_prefill.cpp
++++ b/qwen4_moe_prefill.cpp
+@@ -8,6 +8,7 @@
+ ///       their y rows are dropped. A run that does not complete (the driver ended it and reset the array) runs once
+ ///       more from a full switch. HRX may load the overlay again between two runs: there every run switches in full.
+ #include "qwen4_moe_prefill.hpp"
++#include "qwen4_moe_gpu.hpp"
+ 
+ #include <algorithm>
+ #include <atomic>
+@@ -1242,7 +1243,7 @@
+         } guard{P.sh_worker};
+ 
+         std::vector<float> routed((size_t)T * D);
+-        vnni::eval_host_moe_batch(routed.data(), xin, top, topw, L.host_moe, T, D, FF, NE, TOPK);
++        q4m_gpu::moe_routed(il, P.dec->host_weights().layer, routed.data(), xin, top, topw, T);   // npu-gpu-lab: GPU executor (CPU when off)
+         guard.waited = true;
+         P.sh_worker.wait();
+ 

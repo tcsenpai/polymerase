@@ -1,0 +1,46 @@
+--- 1 server up, no request yet (14:09:56)
+  Rss: 0.08 GB
+  Pss: 0.07 GB
+  Pss_Anon: 0.01 GB
+  Pss_File: 0.06 GB
+  Pss_Shmem: 0.00 GB
+  Locked: 0.00 GB
+  VmLck: 0.00 GB
+  VmPin: 0.00 GB
+  system: used 8.9 GB, buff/cache 16.0 GB, available 21.5 GB
+  VRAM used: 267 MiB
+--- 2 right after a request (model loaded, GPU active) (14:10:06)
+  Rss: 8.82 GB
+  Pss: 8.81 GB
+  Pss_Anon: 0.67 GB
+  Pss_File: 8.09 GB
+  Pss_Shmem: 0.05 GB
+  Locked: 0.00 GB
+  VmLck: 0.00 GB
+  VmPin: 0.00 GB
+  system: used 13.9 GB, buff/cache 21.2 GB, available 16.5 GB
+  VRAM used: 7038 MiB
+--- 3 idle > 20s (GPU released) (14:10:38)
+  Rss: 8.77 GB
+  Pss: 8.76 GB
+  Pss_Anon: 0.67 GB
+  Pss_File: 8.08 GB
+  Pss_Shmem: 0.01 GB
+  Locked: 0.00 GB
+  VmLck: 0.00 GB
+  VmPin: 0.00 GB
+  system: used 14.7 GB, buff/cache 20.4 GB, available 15.7 GB
+  VRAM used: 374 MiB
+--- 4 idle +60 s (14:11:38)
+  Rss: 8.14 GB
+  Pss: 8.13 GB
+  Pss_Anon: 0.67 GB
+  Pss_File: 7.45 GB
+  Pss_Shmem: 0.01 GB
+  Locked: 0.00 GB
+  VmLck: 0.00 GB
+  VmPin: 0.00 GB
+  system: used 14.8 GB, buff/cache 20.1 GB, available 15.6 GB
+  VRAM used: 374 MiB
+q4m_gpu: idle for 20 s, GPU memory released (NPU/CPU path keeps serving; GPU re-initialises on the next request)
+--- after stopping the server: used 9.7 GB, buff/cache 15.6 GB

@@ -1,0 +1,33 @@
+# Polymerase: FastFlowLM server with the GPU executor (OpenAI-compatible, lazy model loading, LAN, no API key).
+# Install:  cp deploy/flm-serve-gpu.service ~/.config/systemd/user/ ; systemctl --user daemon-reload ;
+#           systemctl --user disable --now flm-serve ; systemctl --user enable --now flm-serve-gpu
+# Rollback: systemctl --user disable --now flm-serve-gpu ; systemctl --user enable --now flm-serve   (the stock install is never modified)
+# Edit the paths below if your checkout is not ~/projects/npu-gpu-lab (the public repo checkout is usually ~/projects/polymerase).
+# VRAM: ~7 GB while active, back to the desktop baseline after Q4M_GPU_IDLE_S seconds without requests. The model stays loaded (RAM about +6 GB).
+[Unit]
+Description=FastFlowLM server with GPU executor (Polymerase)
+After=network-online.target
+Conflicts=flm-serve.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/projects/npu-gpu-lab
+Environment=FLM_DISABLE_UPDATE_CHECK=1
+Environment=Q4M_GPU_LIB=%h/projects/npu-gpu-lab/build/gpu/libq4m_cuda_moe.so
+Environment=Q4M_GPU_BATCH_MIN=512
+Environment=Q4M_GPU_CACHE_MB=3000
+Environment=Q4M_GPU_IDLE_S=120
+Environment=Q4M_GPU_GDN=1
+Environment=Q4M_GPU_HC=1
+Environment=LD_LIBRARY_PATH=%h/projects/npu-gpu-lab/build/gpu/ggml/src:%h/projects/npu-gpu-lab/build/gpu/ggml/src/ggml-cuda
+# No model on the command line: the NPU stays empty until a request names a model.
+# --ctx-len must be explicit (the default -1 hangs on a cold qwen4-lowmem request).
+ExecStart=%h/projects/npu-gpu-lab/build/flm-private/flm-run.sh serve --host 0.0.0.0 --port 52625 --cors-origins * --ctx-len 32768
+Restart=always
+RestartSec=3
+# the NPU runtime can abort (xrt::run destructed): restart cleanly and release pinned memory
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=default.target
