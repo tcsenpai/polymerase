@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproducible setup from nothing: fetch the two pinned upstreams, apply our patch, build the CUDA module and the patched engine library.
-# Usage: scripts/setup.sh [--no-build]     (--no-build: fetch + patch only; the CUDA build takes ~6 min and a lot of CPU)
+# Usage: [JOBS=6] scripts/setup.sh [--no-build]     (--no-build: fetch + patch only; the CUDA build takes ~6 min and a lot of CPU)
 # Needs: git, curl, tar, patch, cmake, CUDA toolkit + a C++20 compiler (we used CUDA 13.4 / gcc 16 / Fedora 44), an installed FastFlowLM (>= 1.0.17).
 set -eu
 LAB="$(cd "$(dirname "$0")/.." && pwd)"; cd "$LAB"
@@ -20,6 +20,6 @@ if [ ! -d build/flm-dev-kit ]; then cp -r vendor/FastFlowLM/flm-dev-kit build/fl
 ln -sfn "$LAB/vendor/FastFlowLM/src" build/src   # build_engine.sh links against ../../../../src/lib/xrt relative to the engine dir
 echo "fetched + patched: FastFlowLM $FLM_PIN, ggml $GGML_PIN"
 [ "${1:-}" = "--no-build" ] && exit 0
-cmake -S gpu -B build/gpu -DCMAKE_BUILD_TYPE=Release && cmake --build build/gpu --target q4m_cuda_moe -j"$(nproc)"
-scripts/build_engine.sh 6
+cmake -S gpu -B build/gpu -DCMAKE_BUILD_TYPE=Release && cmake --build build/gpu --target q4m_cuda_moe -j"${JOBS:-6}"
+scripts/build_engine.sh "${JOBS:-6}"
 echo "built. Next: docs/BUILD.md (private install copy + running)."
