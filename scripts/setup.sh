@@ -20,6 +20,13 @@ if [ ! -d build/flm-dev-kit ]; then cp -r vendor/FastFlowLM/flm-dev-kit build/fl
 ln -sfn "$LAB/vendor/FastFlowLM/src" build/src   # build_engine.sh links against ../../../../src/lib/xrt relative to the engine dir
 echo "fetched + patched: FastFlowLM $FLM_PIN, ggml $GGML_PIN"
 [ "${1:-}" = "--no-build" ] && exit 0
-cmake -S gpu -B build/gpu -DCMAKE_BUILD_TYPE=Release && cmake --build build/gpu --target q4m_cuda_moe -j"${JOBS:-6}"
+# nvcc is usually not on PATH (Fedora/NVIDIA installers put it in /usr/local/cuda/bin): find it, or fail early with a clear message
+if ! command -v nvcc >/dev/null 2>&1; then
+  for d in "${CUDA_HOME:-}" /usr/local/cuda /opt/cuda; do [ -x "$d/bin/nvcc" ] && { export PATH="$d/bin:$PATH"; break; }; done
+fi
+command -v nvcc >/dev/null 2>&1 || { echo "error: nvcc not found. Install the CUDA toolkit or set CUDA_HOME=/path/to/cuda"; exit 1; }
+cmake -S gpu -B build/gpu -DCMAKE_BUILD_TYPE=Release || { echo "error: cmake configure failed"; exit 1; }
+cmake --build build/gpu --target q4m_cuda_moe -j"${JOBS:-6}" || { echo "error: CUDA module build failed"; exit 1; }
+[ -s build/gpu/libq4m_cuda_moe.so ] || { echo "error: build/gpu/libq4m_cuda_moe.so was not produced"; exit 1; }
 scripts/build_engine.sh "${JOBS:-6}"
 echo "built. Next: docs/BUILD.md (private install copy + running)."
