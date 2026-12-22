@@ -7,7 +7,7 @@ set(GGML_CUDA_FA OFF CACHE BOOL "" FORCE)          # flash attention kernels not
 set(GGML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GGML_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE ON CACHE BOOL "" FORCE)
-set(CMAKE_CUDA_ARCHITECTURES 89 CACHE STRING "" FORCE)
+set(CMAKE_CUDA_ARCHITECTURES 89 CACHE STRING "CUDA architectures (89 = RTX 40xx). Override: -DCMAKE_CUDA_ARCHITECTURES=86 (RTX 30xx), 120 (RTX 50xx), native")
 set(CMAKE_CXX_STANDARD 20)
 add_subdirectory(${LAB_ROOT}/vendor/llama.cpp/ggml ggml)
 add_executable(gpu_moe_harness gpu_moe_harness.cpp)

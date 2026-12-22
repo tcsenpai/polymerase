@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproducible setup from nothing: fetch the two pinned upstreams, apply our patch, build the CUDA module and the patched engine library.
-# Usage: [JOBS=6] scripts/setup.sh [--no-build]     (--no-build: fetch + patch only; the CUDA build takes ~6 min and a lot of CPU)
+# Usage: [JOBS=6] [CUDA_ARCH=89] scripts/setup.sh [--no-build]     (--no-build: fetch + patch only; the CUDA build takes ~6 min and a lot of CPU)
 # Needs: git, curl, tar, patch, cmake, CUDA toolkit + a C++20 compiler (we used CUDA 13.4 / gcc 16 / Fedora 44), an installed FastFlowLM (>= 1.0.17).
 set -eu
 LAB="$(cd "$(dirname "$0")/.." && pwd)"; cd "$LAB"
@@ -25,7 +25,7 @@ if ! command -v nvcc >/dev/null 2>&1; then
   for d in "${CUDA_HOME:-}" /usr/local/cuda /opt/cuda; do [ -x "$d/bin/nvcc" ] && { export PATH="$d/bin:$PATH"; break; }; done
 fi
 command -v nvcc >/dev/null 2>&1 || { echo "error: nvcc not found. Install the CUDA toolkit or set CUDA_HOME=/path/to/cuda"; exit 1; }
-cmake -S gpu -B build/gpu -DCMAKE_BUILD_TYPE=Release || { echo "error: cmake configure failed"; exit 1; }
+cmake -S gpu -B build/gpu -DCMAKE_BUILD_TYPE=Release ${CUDA_ARCH:+-DCMAKE_CUDA_ARCHITECTURES=$CUDA_ARCH} || { echo "error: cmake configure failed"; exit 1; }
 cmake --build build/gpu --target q4m_cuda_moe -j"${JOBS:-6}" || { echo "error: CUDA module build failed"; exit 1; }
 [ -s build/gpu/libq4m_cuda_moe.so ] || { echo "error: build/gpu/libq4m_cuda_moe.so was not produced"; exit 1; }
 scripts/build_engine.sh "${JOBS:-6}"

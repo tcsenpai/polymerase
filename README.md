@@ -1,10 +1,37 @@
 # Polymerase
 
-A CUDA executor and a small patch for FastFlowLM that let one laptop run Qwen4-35B-A3B (MoE) on its NPU, GPU and CPU at the same time.
+**Run a 35B mixture-of-experts model at 35 tokens/s on one laptop, by making the NPU, the GPU and the CPU work on it together.**
 
-**Unofficial.** This project is not affiliated with, endorsed by or sponsored by AMD, FastFlowLM or Alibaba/Qwen. It builds on [FastFlowLM](https://github.com/ROCm/FastFlowLM) (MIT, Copyright (c) 2026 Advanced Micro Devices, Inc.). Powered by FastFlowLM.
+Polymerase is a small CUDA module plus a patch for [FastFlowLM](https://github.com/ROCm/FastFlowLM). FastFlowLM runs Qwen4-35B-A3B on an AMD Ryzen AI NPU and leaves the expensive part (the routed experts) to the CPU. We move the parts a GPU is good at onto an NVIDIA card, and keep the NPU for what it does well.
 
-It is a research hack for one model on one machine. It is not a general inference framework and it is not a drop-in speedup for other setups (see "Limitations and scope").
+| | Stock FastFlowLM | With Polymerase | |
+|---|---|---|---|
+| Decode (1k context) | 13.2 tok/s | **35.4 tok/s** | 2.7x |
+| Prefill (2k context) | 291 tok/s | **827 tok/s** | 2.8x |
+| Quality vs stock | | top-1 agreement 92-98%, NLL change within +-0.011 nats/token | within noise in our tests |
+
+Measured on an ASUS TUF A16 (Ryzen AI 9 HX 370, RTX 4060 Laptop 8 GB) with `flm bench` on the real server stack. Details, 4k/8k numbers and caveats are below.
+
+**Unofficial.** Not affiliated with, endorsed by or sponsored by AMD, FastFlowLM, Alibaba/Qwen or the ggml authors. Built on FastFlowLM (MIT, Copyright (c) 2026 Advanced Micro Devices, Inc.). Powered by FastFlowLM.
+
+## Will it work on my machine?
+
+It is built for one model, but not for one exact computer. What it needs, and what we have actually tested:
+
+| Your setup | Expected | Status |
+|---|---|---|
+| Ryzen AI (XDNA2) laptop + NVIDIA RTX 40xx with 8 GB, Linux | the full result above | **Tested** (our machine) |
+| Same, RTX 30xx or 50xx with 8 GB or more | should work: the CUDA code is plain ggml-cuda, set `CUDA_ARCH` (86 for RTX 30xx, 120 for RTX 50xx) | Not tested |
+| Same, more VRAM (12-24 GB) | may be faster: raise `Q4M_GPU_CACHE_MB` so more experts stay resident. In our tuning a bigger cache helped chat and hurt long-context, so tune it for your workload | Not tested |
+| Same, 6 GB VRAM | may fit with a smaller `Q4M_GPU_CACHE_MB`, slower | Not tested |
+| Ryzen AI desktop or mini PC (XDNA2) + discrete NVIDIA GPU | should work, same code path | Not tested |
+| More RAM or a faster SSD | helps: the model and a 21.7 GB table are memory-mapped | Not tested, follows from the design |
+| No NPU, NVIDIA GPU + CPU only | prefill gains (the GPU executor does not need the NPU); lower decode gains. Only through the `q4m_run` harness, not packaged as a server | Partly tested (harness) |
+| AMD or Intel GPU, Apple silicon | no, the executor is CUDA only (ggml also has HIP and Vulkan backends, so a port is plausible) | Not supported |
+| Windows | not supported by these scripts | Not supported |
+| A different model | no: layer counts, expert layout and tensor formats are specific to Qwen4-35B-A3B "lowmem" | Not supported |
+
+If you try it on something we did not, please open an issue with your numbers, good or bad. That is the most useful thing you can send.
 
 ## What it is
 
@@ -149,7 +176,7 @@ On a 31 GB machine that is also running a desktop and other work, free RAM gets 
 
 Scope:
 
-- Tested only on the setup in "Requirements". Other CUDA GPUs: probably work, but VRAM sizes matter (the cache size and the 6-7 GB budget assume 8 GB). Compute capability 8.9 is hardcoded in `gpu/CMakeLists.txt`. Machines without an NPU: a GPU+CPU-only path through the host harness `q4m_run` (run without `--npu`) works with lower gains; we have not packaged it as a server. Other models: no, constants and tensor layouts are specific to Qwen4-35B-A3B lowmem. Other NPUs: no.
+- Tested only on the setup in "Requirements"; see "Will it work on my machine?" for what we expect elsewhere. The CUDA architecture defaults to 89 and can be changed with `CUDA_ARCH=<arch> scripts/setup.sh`. Other models and other NPUs are out of scope.
 - The patch targets one FastFlowLM commit. Newer upstream versions will need the patch rebased.
 
 Things that did not work or did not pay off:
